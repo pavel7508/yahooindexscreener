@@ -10,25 +10,7 @@ from configfrontend import etf_descriptions, group_display_names
 
 # Allow startup with an older deployed config; use symbols until labels are available.
 ticker_display_names = getattr(frontend_config, "ticker_display_names", {})
-import watchlist_ui as w
-import hashlib
-import sys
-import streamlit
-from pathlib import Path
-
-print("IMPORT_DIAG", {
-    "python": sys.version,
-    "streamlit": streamlit.__version__,
-    "file": w.__file__,
-    "source": hashlib.sha256(
-        Path(w.__file__).read_text(encoding="utf-8").encode("utf-8")
-    ).hexdigest()[:12],
-    "symbols": {
-        name: name in vars(w)
-        for name in ("render_watchlist", "_market_table", "_etf_table")
-    },
-}, flush=True)
-from watchlist_ui import render_watchlist, _market_table, TABLE_CSS
+from market_watchlist_ui import render_watchlist, _market_table, TABLE_CSS
 from etf_ui import render_etf_detail
 from configfrontend import sector_etfs, industry_etfs
 

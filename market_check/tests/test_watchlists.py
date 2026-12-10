@@ -57,7 +57,7 @@ class WatchlistsTests(unittest.TestCase):
         active_watchlist(state)["tickers"] = ["AAPL"]
         quote_data.clear()
         try:
-            with patch("watchlist_ui.download_quote", return_value={"Ticker": "AAPL"}) as fetch:
+            with patch("market_watchlist_ui.download_quote", return_value={"Ticker": "AAPL"}) as fetch:
                 for watchlist in state["watchlists"]:
                     for ticker in watchlist["tickers"]:
                         quote_data(ticker)

@@ -5,7 +5,7 @@ import pandas as pd
 import streamlit as st
 from backend.holdings import load_holdings, HoldingsDependencyError
 from backend.watchlist import COLUMNS, MAX_ITEMS
-from watchlist_ui import _etf_table, TABLE_CSS, catalog_data, quote_data, set_active_tickers
+from market_watchlist_ui import _etf_table, TABLE_CSS, catalog_data, quote_data, set_active_tickers
 
 
 class HoldingsUnavailable(RuntimeError):

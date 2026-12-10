@@ -1,14 +1,18 @@
 <!doctype html>
 <html><head><meta charset="utf-8"></head><body>
 <script>
-const storageKey = "marketcheck.watchlist.v1";
+const storageKey = "marketcheck.watchlists.v2";
+const legacyKey = "marketcheck.watchlist.v1";
 let loaded = false;
+let loadedSession;
+let lastError = null;
 let lastReport = "";
 function send(type, data = {}) {
   window.parent.postMessage({isStreamlitMessage: true, type, ...data}, "*");
 }
-function report(items, error) {
-  const value = {items, error};
+function report(state, error) {
+  lastError = error;
+  const value = {state, error, session: loadedSession};
   const serialized = JSON.stringify(value);
   if (serialized !== lastReport) {
     lastReport = serialized;
@@ -17,22 +21,28 @@ function report(items, error) {
 }
 window.addEventListener("message", event => {
   if (event.source !== window.parent || event.data.type !== "streamlit:render") return;
-  const desired = event.data.args.items;
-  if (!loaded) {
+  const desired = event.data.args.state;
+  // Re-read storage when Python starts a new session, even if this iframe survives.
+  if (!loaded || loadedSession !== event.data.args.session) {
+    loadedSession = event.data.args.session;
     loaded = true;
-    let items = [];
+    let state = [];
     let error = null;
     try {
-      const saved = JSON.parse(localStorage.getItem(storageKey) || "[]");
-      if (Array.isArray(saved)) items = saved;
+      const current = localStorage.getItem(storageKey);
+      const saved = JSON.parse(current === null ? (localStorage.getItem(legacyKey) || "[]") : current);
+      if ((current === null && Array.isArray(saved)) ||
+          (saved && saved.version === 2 && Array.isArray(saved.watchlists))) state = saved;
       else error = "Uložený seznam má neplatný formát.";
     } catch (_) { error = "Seznam nelze načíst z úložiště prohlížeče."; }
-    report(items, error);
+    report(state, error);
   }
-  if (Array.isArray(desired)) {
+  if (desired && desired.version === 2 && Array.isArray(desired.watchlists)) {
     try {
       localStorage.setItem(storageKey, JSON.stringify(desired));
-      report(desired, null);
+      // Normal saves need no second Python rerun. A new Python session always
+      // re-reads localStorage with a fresh session token before accepting data.
+      if (lastError) report(desired, null);
     } catch (_) {
       report(desired, "Prohlížeč nepovolil uložení. Seznam zůstane jen v této relaci.");
     }

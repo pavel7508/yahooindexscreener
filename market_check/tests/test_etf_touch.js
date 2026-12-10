@@ -20,6 +20,7 @@ class Element {
 const button = new Element();
 const root = {
   addEventListener: (type, fn) => {listeners[type] = fn;}, contains: () => true,
+  querySelector: () => null,
   getBoundingClientRect: () => ({height: 100}),
   set innerHTML(value) {htmlWrites++;},
 };
@@ -58,3 +59,20 @@ assert.equal(values().length, 2); // Native scrolling must not open an ETF.
 start(); listeners.touchcancel(); end();
 assert.equal(values().length, 2);
 console.log("OK: handshake retry, stable DOM, single mobile tap, click deduplication, keyboard, swipe, scroll and cancel");
+
+const tab = new Element();
+tab.dataset = {select: "growth"};
+tab.hasAttribute = name => name === "data-select";
+tab.getAttribute = () => "false";
+listeners.click({target: tab, detail: 0});
+assert.equal(values().at(-1).action, "select");
+assert.equal(values().at(-1).ticker, "growth");
+render.data.args.context = "growth";
+windowListeners.message(render);
+const remove = new Element();
+remove.dataset = {remove: "AAPL"};
+remove.hasAttribute = name => name === "data-remove";
+listeners.click({target: remove, detail: 0});
+assert.equal(values().at(-1).action, "remove");
+assert.equal(values().at(-1).context, "growth");
+console.log("OK: tab selection and watchlist context attached to row actions");

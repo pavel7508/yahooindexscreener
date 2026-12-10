@@ -11,6 +11,7 @@ button[data-open] { touch-action: manipulation; }
 const root = document.getElementById("table-root");
 let readyTimer = null;
 let currentHtml = null;
+let currentContext = null;
 let touchStart = null;
 let lastTouchOpen = null;
 let scrollToken = null;
@@ -49,6 +50,7 @@ window.addEventListener("message", event => {
   if (event.source !== window.parent || event.data.type !== "streamlit:render") return;
   clearInterval(readyTimer);
   const {args, theme} = event.data;
+  currentContext = args.context || null;
   if (theme) {
     document.documentElement.style.setProperty("--text-color", theme.textColor);
     document.documentElement.style.setProperty("--background-color", theme.backgroundColor);
@@ -60,20 +62,28 @@ window.addEventListener("message", event => {
     root.innerHTML = args.html;
     currentHtml = args.html;
   }
+  const tabs = root.querySelector('[role="tablist"]');
+  const activeTab = root.querySelector('[role="tab"][aria-selected="true"]');
+  if (tabs && activeTab) {
+    if (activeTab.offsetLeft < tabs.scrollLeft) tabs.scrollLeft = activeTab.offsetLeft;
+    else if (activeTab.offsetLeft + activeTab.offsetWidth > tabs.scrollLeft + tabs.clientWidth)
+      tabs.scrollLeft = activeTab.offsetLeft + activeTab.offsetWidth - tabs.clientWidth;
+  }
   resize();
   scrollToDetail(args.scroll_to);
 });
 function actionButton(target) {
   return target instanceof Element
-    ? target.closest("button[data-remove], button[data-open], button[data-add]") : null;
+    ? target.closest("button[data-remove], button[data-open], button[data-add], button[data-select]") : null;
 }
 function activate(button, touch = false) {
-  if (button.disabled) return;
+  if (button.disabled || (button.hasAttribute("data-select") && button.getAttribute("aria-selected") === "true")) return;
   // Keep ETF links usable after a failed request; add/remove keep their existing behavior.
   if (!button.hasAttribute("data-open")) button.disabled = true;
   send("streamlit:setComponentValue", {
-    value: {ticker: button.dataset.remove || button.dataset.open || button.dataset.add,
-      action: button.hasAttribute("data-open") ? "open" : button.hasAttribute("data-add") ? "add" : "remove",
+    value: {ticker: button.dataset.remove || button.dataset.open || button.dataset.add || button.dataset.select,
+      context: currentContext,
+      action: button.hasAttribute("data-select") ? "select" : button.hasAttribute("data-open") ? "open" : button.hasAttribute("data-add") ? "add" : "remove",
       mobile: touch || window.matchMedia("(max-width: 768px)").matches,
       event_id: Date.now().toString(36) + "-" + Math.random().toString(36).slice(2)}, dataType: "json"
   });
@@ -116,6 +126,17 @@ root.addEventListener("click", event => {
     return;
   }
   activate(button);
+});
+root.addEventListener("keydown", event => {
+  const tab = event.target.closest('[role="tab"]');
+  if (!tab || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+  const tabs = Array.from(root.querySelectorAll('[role="tab"]'));
+  const index = tabs.indexOf(tab);
+  const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1
+    : (index + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+  event.preventDefault();
+  tabs[next].focus();
+  activate(tabs[next]);
 });
 new ResizeObserver(resize).observe(root);
 send("streamlit:componentReady", {apiVersion: 1});

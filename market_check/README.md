@@ -54,8 +54,8 @@ Nad přehledem trhu je vyhledávání podle tickeru i názvu společnosti. Vyber
 z nabídky a potvrď **Přidat**. Vlastní tabulka ukazuje 1D, 3D a 5D změny podle stejného
 výpočtu jako hlavní přehled. Řádky lze řadit a jednotlivé tickery odebrat ikonou koše vedle tickeru.
 
-Seznam až 100 tickerů se ukládá do `localStorage` prohlížeče pomocí lokální Streamlit
-komponenty. Na jiném zařízení/prohlížeči je seznam samostatný; smazání dat webu ho
+Každý watchlist může obsahovat až 100 tickerů. Watchlisty se ukládají do `localStorage` prohlížeče pomocí lokální Streamlit
+komponenty. Na jiném zařízení/prohlížeči jsou watchlisty samostatné; smazání dat webu je
 odstraní. Při zakázaném úložišti zůstává seznam pouze v aktuální relaci a aplikace
 zobrazí upozornění. Seznam uživatele se neukládá do společného souboru na serveru.
 
@@ -83,7 +83,7 @@ Kliknutí na podtržený ticker v přehledu trhu otevře jediný panel **Top 25 
 Výběr dalšího ETF stávající panel nahradí; tlačítko **Zavřít detail** jej skryje.
 Detail zobrazuje původní váhy v ETF, datum složení, součet zobrazených vah a stejné
 1D/3D/5D cenové změny jako zbytek aplikace. Pozice lze řadit a pomocí **＋** přidat
-do vlastního watchlistu. Již přidané pozice mají **✓**. Přidávání je dostupné pro
+do právě aktivního watchlistu. Již přidané pozice v tomto watchlistu mají **✓**. Přidávání je dostupné pro
 instrumenty v katalogu a respektuje limit watchlistu.
 
 Složení se načítá až po kliknutí z exportů správců (State Street, iShares, VanEck,
@@ -92,3 +92,27 @@ zobrazí **Složení ETF není dostupné.** Bez náhradních datových zdrojů.
 Pro čtení excelových exportů je v `requirements.txt` přidaný `openpyxl`.
 
 Pokud chybí knihovna `openpyxl`, detail zobrazí samostatnou chybu s příkazem pro aktualizaci závislostí, nikoli hlášku o nedostupném zdroji.
+
+## Více watchlistů
+
+Názvy seznamů jsou v horizontálních záložkách, na mobilu lze řadu posouvat.
+Nabídka **Spravovat watchlisty** obsahuje vytvoření, přejmenování a smazání aktivního
+seznamu. Název má 1–60 znaků a musí být jedinečný bez ohledu na velikost písmen.
+Smazání vyžaduje zaškrtnutí potvrzení; lze smazat i poslední seznam a později založit nový.
+Přidávání z vyhledávání a z detailu ETF i odebírání košem mění pouze aktivní watchlist.
+
+Původní `marketcheck.watchlist.v1` se automaticky převede na „Můj watchlist“.
+Nové úložiště `marketcheck.watchlists.v2` obsahuje verzi, stabilní ID každého seznamu,
+názvy, tickery a `active_id`. Původní záznam zůstává jako záloha, ale po migraci se
+již nečte, ani když uživatel smaže všechny nové seznamy. Poslední aktivní záložka
+se obnovuje i po znovuotevření stránky. Ukládají se pouze seznamy; cache cen zůstává
+společná podle symbolu a přepnutí seznamu ji nevyprazdňuje.
+
+Souhrn nad tabulkou uvádí aritmetický průměr 1D/3D/5D změn aktuálních tickerů.
+Každé období nezávisle vynechává chybějící a nekonečné hodnoty, nuly zahrnuje a
+zobrazuje počet použitých tickerů z celkového počtu. Bez použitelných hodnot je
+výsledek „—“. Přidání nebo odebrání tickeru souhrn přepočítá. Jde o výkonnost
+aktuálního složení se stejnou váhou, nikoli výnos portfolia od jeho založení.
+Pokud ceny mají různá data, aplikace na to u souhrnu upozorní.
+
+Test ukládání a migrace: `node market_check/tests/test_browser_store.js` z hlavní složky projektu.

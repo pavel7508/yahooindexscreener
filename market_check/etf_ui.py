@@ -5,7 +5,7 @@ import pandas as pd
 import streamlit as st
 from backend.holdings import load_holdings, HoldingsDependencyError
 from backend.watchlist import COLUMNS, MAX_ITEMS
-from watchlist_ui import _watch_table, TABLE_CSS, catalog_data, quote_data
+from watchlist_ui import _etf_table, TABLE_CSS, catalog_data, quote_data, set_active_tickers
 
 
 class HoldingsUnavailable(RuntimeError):
@@ -51,7 +51,12 @@ def render_etf_detail():
     except RuntimeError:
         instruments = {}
     watchlist = st.session_state.get("watch_tickers", [])
-    can_add = "watch_tickers" in st.session_state and len(watchlist) < MAX_ITEMS
+    state = st.session_state.get("watch_state", {})
+    current = next((item for item in state.get("watchlists", []) if item["id"] == state.get("active_id")), None)
+    if current:
+        st.caption(f"Přidávat do watchlistu: {current['name']}")
+    active_id = st.session_state.get("watch_state", {}).get("active_id")
+    can_add = active_id is not None and len(watchlist) < MAX_ITEMS
 
     def price(position):
         symbol = position["Ticker"]
@@ -91,16 +96,18 @@ def render_etf_detail():
               .format({"Ticker": ticker_html, "Váha v ETF %": "{:.2f} %", "Poslední cena": "{:.4f}",
                        **{f"{n}D %": "{:.2f} %" for n in (1, 3, 5)}}, escape="html", na_rep="")
               .hide(axis="index").set_table_attributes('class="market-table"'))
-    event = _watch_table(html=TABLE_CSS + '<div class="market-table-scroll">' + styled.to_html() + '</div>',
-                         key="etf_detail_table", default=None)
+    event = _etf_table(html=TABLE_CSS + '<div class="market-table-scroll">' + styled.to_html() + '</div>',
+                         key=f"etf_detail_table_{active_id}", default=None, context=active_id)
     if (isinstance(event, dict) and event.get("event_id") != st.session_state.get("etf_add_event")):
         st.session_state.etf_add_event = event.get("event_id")
         symbol = event.get("ticker")
-        if (event.get("action") == "add" and symbol in names and symbol in instruments
+        if (event.get("action") == "add" and event.get("context") == active_id and symbol in names and symbol in instruments
                 and symbol not in watchlist and can_add):
-            st.session_state.watch_tickers = [*watchlist, symbol]
+            set_active_tickers([*watchlist, symbol])
             st.rerun()
-    if not can_add:
-        st.caption("Přidání do watchlistu není nyní dostupné (načítání seznamu nebo dosažený limit).")
+    if active_id is None:
+        st.caption("Pro přidávání akcií nejprve vytvoř watchlist v nabídce Spravovat watchlisty.")
+    elif not can_add:
+        st.caption("Aktivní watchlist dosáhl limitu tickerů.")
     if (frame["Stav"] != "OK").any():
         st.caption("Některé ceny nejsou dostupné nebo aktuální; podrobnosti jsou ve sloupci Stav.")

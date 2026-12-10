@@ -10,16 +10,17 @@ from configfrontend import etf_descriptions, group_display_names
 
 # Allow startup with an older deployed config; use symbols until labels are available.
 ticker_display_names = getattr(frontend_config, "ticker_display_names", {})
-from watchlist_ui import render_watchlist, _watch_table, TABLE_CSS
+from watchlist_ui import render_watchlist, _market_table, TABLE_CSS
 from etf_ui import render_etf_detail
 from configfrontend import sector_etfs, industry_etfs
 
 st.set_page_config(page_title="Market Check", page_icon="📊", layout="wide")
 st.title("Market Check")
 st.caption("Rychlý přehled indexů, sektorů a makra · Yahoo Finance")
-render_watchlist()
+with st.container(key="watchlist_section"):
+    render_watchlist()
 # Keep the market iframe in a stable layout during the browser-store handshake.
-if "watch_tickers" not in st.session_state:
+if "watch_state" not in st.session_state:
     st.stop()
 st.subheader("Přehled trhu")
 try:
@@ -107,7 +108,7 @@ styled = (
     .hide(axis="index")
     .set_table_attributes('class="market-table"')
 )
-event = _watch_table(
+event = _market_table(
     html=TABLE_CSS + '<div class="market-table-scroll">' + styled.to_html() + '</div>',
     key="market_table", default=None,
     scroll_to=({"anchor": "etf-holdings-detail", "token": st.session_state.get("etf_scroll_request")}

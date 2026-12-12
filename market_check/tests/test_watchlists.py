@@ -51,7 +51,7 @@ class WatchlistsTests(unittest.TestCase):
         self.assertIsNone(equal_weight_summary(pd.DataFrame())[1]["value"])
 
     def test_price_cache_is_shared_across_watchlists(self):
-        from watchlist_ui import quote_data
+        from market_watchlist_ui import quote_data
         from unittest.mock import patch
         state = create_watchlist(normalize_state(["AAPL"]), "Second")
         active_watchlist(state)["tickers"] = ["AAPL"]

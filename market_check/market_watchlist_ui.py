@@ -11,6 +11,9 @@ from backend.catalog import load_catalog
 from backend.watchlists import (normalize_state, active_watchlist, create_watchlist,
                                rename_watchlist, delete_watchlist, equal_weight_summary)
 from backend.watchlist import COLUMNS, MAX_ITEMS, clean_watchlist, download_quote, missing_row
+from backend.monthly import completed_session, load_monthly
+
+WATCHLIST_COLUMNS = [*COLUMNS[:4], "1M %", *COLUMNS[4:]]
 
 _browser_store = components.declare_component(
     "marketcheck_browser_store", path=str(Path(__file__).parent / "components" / "browser_store")
@@ -42,7 +45,14 @@ def quote_data(provider_symbol):
     return download_quote(provider_symbol)
 
 
+@st.cache_data(ttl=300, max_entries=2000, show_spinner=False)
+def monthly_data(provider_symbol, session):
+    # Session is part of the key, so an old result cannot hide a new close.
+    return load_monthly(provider_symbol, session)
+
+
 def render_table(frame, descriptions):
+    frame = frame[WATCHLIST_COLUMNS]
     column = st.session_state.get("watch_sort", "Původní pořadí")
     direction = st.session_state.get("watch_direction", "Vzestupně")
     if column != "Původní pořadí":
@@ -65,9 +75,10 @@ def render_table(frame, descriptions):
             f'<span title="{escape(descriptions.get(value, value), quote=True)}" style="cursor:help">{label}</span>'
         )
 
-    styled = (frame.style.map(color, subset=["1D %", "3D %", "5D %"])
-              .format({"Ticker": ticker_html, "Poslední cena": "{:.2f}",
+    styled = (frame.style.map(color, subset=["1D %", "3D %", "5D %", "1M %"])
+              .format({"Ticker": ticker_html, "Poslední cena": "{:.2f}", "1M %": "{:.2f} %",
                        **{f"{n}D %": "{:.2f} %" for n in (1, 3, 5)}}, escape="html", na_rep="")
+              .format({"1M %": "{:.2f} %"}, subset=["1M %"], na_rep="—")
               .hide(axis="index").set_table_attributes('class="market-table"'))
     event = _watch_table(
         html=TABLE_CSS + WATCH_TABLE_CSS + '<div class="market-table-scroll">' + styled.to_html() + '</div>',
@@ -145,7 +156,7 @@ def manage_watchlist_dialog():
 
 @st.dialog("Řazení watchlistu")
 def sort_watchlist_dialog():
-    options = ["Původní pořadí", *COLUMNS]
+    options = ["Původní pořadí", *WATCHLIST_COLUMNS]
     current = st.session_state.get("watch_sort", options[0])
     directions = ["Vzestupně", "Sestupně"]
     direction = st.session_state.get("watch_direction", directions[0])
@@ -197,9 +208,10 @@ def render_summary(frame):
         value = result["value"]
         label = "—" if value is None else f"{value:+.2f} %"
         color = "inherit" if value is None or value == 0 else "#4ade80" if value > 0 else "#fb7185"
-        cards.append(f'<div><strong>{days}D</strong><div style="font-size:1.2rem;color:{color}">{label}</div>'
+        period = "1M" if days == 21 else f"{days}D"
+        cards.append(f'<div><strong>{period}</strong><div style="font-size:1.1rem;color:{color}">{label}</div>'
                      f'<small>{result["count"]} z {result["total"]} tickerů</small></div>')
-    st.html('<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:2px 0">'
+    st.html('<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin:2px 0">'
             + "".join(cards) + '</div>')
 
 
@@ -210,6 +222,16 @@ def render_watchlist_details(frame, updated, item_count, catalog_warning, storag
     elif not dates.empty:
         st.caption(f"Datum cen v souhrnu: {dates.iloc[0]}")
 
+    if not frame.empty and "Datum 1M" in frame:
+        monthly_dates = sorted(frame["Datum 1M"].dropna().unique())
+        if monthly_dates:
+            date_label = monthly_dates[0] if len(monthly_dates) == 1 else " / ".join(monthly_dates)
+            st.caption(f"1M · dokončené seance k {date_label} · 21 obchodních dnů")
+        unavailable = frame.loc[frame["Stav 1M"] != "OK"]
+        if not unavailable.empty:
+            detail = "; ".join(f"{row['Ticker']}: {row['Stav 1M']}" for _, row in unavailable.iterrows())
+            st.caption(f"1M — {detail}")
+
     if not frame.empty and (frame["Stav"] != "OK").any():
         st.warning("Některé instrumenty nemají úplná nebo aktuální data. Podrobnosti jsou ve sloupci Stav.")
     if catalog_warning:
@@ -219,6 +241,9 @@ def render_watchlist_details(frame, updated, item_count, catalog_warning, storag
     with st.expander("Podrobnosti"):
         st.caption("Průměr změn aktuálních tickerů se stejnou váhou. Chybějící hodnoty se nezapočítávají; nejde o výnos portfolia od založení.")
         st.caption("Watchlisty a aktivní záložka se ukládají v tomto prohlížeči. Cache cen 15 minut je společná pro všechny seznamy.")
+        st.caption("1M = změna Close za 21 obchodních dnů z dokončených seancí. "
+                   "Obnovuje se při prvním zobrazení po dalším uzavření trhu, i po svátcích a zkrácených seancích. "
+                   "Denní cache je společná pro všechny watchlisty; tlačítko obnovy cen ji nemaže.")
         if updated is not None:
             st.caption(f"Katalog Nasdaq / NYSE: {datetime.fromtimestamp(updated):%d.%m.%Y %H:%M} · {item_count:,} instrumentů")
         if st.button("Obnovit katalog", key="watch_catalog_refresh"):
@@ -277,7 +302,7 @@ def render_watchlist():
     if len(tickers) >= MAX_ITEMS:
         st.info(f"Přehled může obsahovat nejvýše {MAX_ITEMS} tickerů.")
     if not tickers:
-        frame = pd.DataFrame(columns=COLUMNS)
+        frame = pd.DataFrame(columns=WATCHLIST_COLUMNS)
         with summary_slot:
             render_summary(frame)
         st.caption("Vyber instrument a klikni na ＋.")
@@ -289,6 +314,10 @@ def render_watchlist():
                 quote_data.clear(instruments[ticker]["provider_symbol"])
     previous_rows = st.session_state.setdefault("watch_rows", {})
     rows = []
+    try:
+        monthly_session = completed_session()
+    except Exception:
+        monthly_session = None
     with st.spinner("Načítám ceny vlastního přehledu…"):
         for ticker in tickers:
             instrument = instruments.get(ticker)
@@ -301,9 +330,14 @@ def render_watchlist():
                 row = {**previous_rows[ticker], "Stav": "Starší uložená data – " + row["Stav"]}
             elif not pd.isna(row["Poslední cena"]):
                 previous_rows[ticker] = dict(row)
+            if instrument is not None and monthly_session is not None:
+                row.update(monthly_data(instrument["provider_symbol"], monthly_session))
+            else:
+                row.update({"1M %": None, "Datum 1M": None,
+                            "Stav 1M": "Ticker není v katalogu" if instrument is None else "Kalendář trhu není dostupný"})
             rows.append(row)
-    frame = pd.DataFrame(rows, columns=COLUMNS)
-    for column in ("1D %", "3D %", "5D %", "Poslední cena"):
+    frame = pd.DataFrame(rows, columns=[*WATCHLIST_COLUMNS, "Datum 1M", "Stav 1M"])
+    for column in ("1D %", "3D %", "5D %", "1M %", "Poslední cena"):
         frame[column] = pd.to_numeric(frame[column], errors="coerce")
     descriptions = {ticker: f"{item['name']} · {item['exchange']}" for ticker, item in instruments.items()}
     with summary_slot:

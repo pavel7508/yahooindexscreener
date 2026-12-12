@@ -12,6 +12,7 @@ data/*.json
 data/*.tmp
 market_check/data/*.json
 market_check/data/*.tmp
+market_check/data/monthly/
 
 # Secrets
 .env

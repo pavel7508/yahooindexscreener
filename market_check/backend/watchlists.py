@@ -71,8 +71,8 @@ def delete_watchlist(state):
 
 def equal_weight_summary(frame):
     result = {}
-    for days in (1, 3, 5):
-        values = pd.to_numeric(frame.get(f"{days}D %", pd.Series(dtype=float)), errors="coerce")
+    for days, column in ((1, "1D %"), (3, "3D %"), (5, "5D %"), (21, "1M %")):
+        values = pd.to_numeric(frame.get(column, pd.Series(dtype=float)), errors="coerce")
         values = values[values.map(lambda value: pd.notna(value) and math.isfinite(value))]
         result[days] = {"value": float(values.mean()) if not values.empty else None,
                         "count": len(values), "total": len(frame)}

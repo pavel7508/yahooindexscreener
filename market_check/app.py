@@ -10,13 +10,6 @@ from configfrontend import etf_descriptions, group_display_names
 
 # Allow startup with an older deployed config; use symbols until labels are available.
 ticker_display_names = getattr(frontend_config, "ticker_display_names", {})
-import traceback
-from backend.monthly import completed_session
-
-try:
-    print("CALENDAR_DIAG", completed_session(), flush=True)
-except Exception:
-    traceback.print_exc()
 from market_watchlist_ui import render_watchlist, _market_table, TABLE_CSS
 from etf_ui import render_etf_detail
 from configfrontend import sector_etfs, industry_etfs

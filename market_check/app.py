@@ -12,6 +12,7 @@ from configfrontend import etf_descriptions, group_display_names
 ticker_display_names = getattr(frontend_config, "ticker_display_names", {})
 from market_watchlist_ui import render_watchlist, _market_table, TABLE_CSS
 from etf_ui import render_etf_detail
+from scanner_ui import render_scanner
 from configfrontend import sector_etfs, industry_etfs
 
 st.set_page_config(page_title="Market Check", page_icon="📊", layout="wide")
@@ -22,6 +23,8 @@ with st.container(key="watchlist_section"):
 # Keep the market iframe in a stable layout during the browser-store handshake.
 if "watch_state" not in st.session_state:
     st.stop()
+render_scanner()
+
 heading, refresh = st.columns([3, 1])
 heading.subheader("Přehled trhu")
 refresh_requested = refresh.button("Aktualizovat data", type="primary", use_container_width=True)

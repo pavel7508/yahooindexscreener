@@ -40,15 +40,31 @@ def catalog_data():
     return load_catalog()
 
 
+@st.cache_data(ttl=86400, max_entries=2000, show_spinner=False)
+def scanner_history(provider_symbol, session):
+    import yfinance as yf
+    history = yf.download(provider_symbol, period="3mo", interval="1d", group_by="ticker",
+                          auto_adjust=False, threads=False, progress=False, timeout=15)
+    if history is None or history.empty:
+        raise ValueError("Yahoo nevrátilo historii")
+    from backend.scanner import closed_quote
+    if closed_quote(history, provider_symbol, session)["Poslední cena"] is None:
+        raise ValueError("Yahoo zatím nemá cenu pro požadovanou dokončenou seanci")
+    return history
+
+
 @st.cache_data(ttl=900, max_entries=2000, show_spinner=False)
-def quote_data(provider_symbol):
+def quote_data(provider_symbol, session=None):
+    if session is not None:
+        from backend.scanner import closed_quote
+        return closed_quote(scanner_history(provider_symbol, session), provider_symbol, session)
     return download_quote(provider_symbol)
 
 
 @st.cache_data(ttl=300, max_entries=2000, show_spinner=False)
 def monthly_data(provider_symbol, session):
     # Session is part of the key, so an old result cannot hide a new close.
-    return load_monthly(provider_symbol, session)
+    return load_monthly(provider_symbol, session, downloader=lambda *args, **kwargs: scanner_history(provider_symbol, session))
 
 
 def render_table(frame, descriptions):

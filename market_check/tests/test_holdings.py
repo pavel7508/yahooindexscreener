@@ -1,10 +1,39 @@
 from io import BytesIO
+import json
 import unittest
 import pandas as pd
 from backend.holdings import load_holdings, normalize_holdings, parse_holdings, HoldingsDependencyError
 from unittest.mock import patch
 
 class HoldingsTests(unittest.TestCase):
+    def test_vaneck_export_stock_class_and_cash(self):
+        data = BytesIO()
+        pd.DataFrame([["Daily Holdings (%)  12/14/2026", None, None, None],
+                      ["Ticker", "Holding Name", "Asset Class", "% of Net Assets"],
+                      ["NVDA", "Nvidia", "Stock", "15.38%"],
+                      ["USD", "Cash", "Cash", "0.01%"]]).to_excel(data, index=False, header=False)
+        for ticker in ("SMH", "OIH"):
+            result = load_holdings(ticker, lambda url: data.getvalue())
+            self.assertEqual(result["rows"], [{"Ticker": "NVDA", "Název": "Nvidia", "Váha v ETF %": 15.38}])
+            self.assertIn("/holdings/download/xlsx/", result["source"])
+
+    def test_amplify_public_document_weights_and_cash(self):
+        def holding(ticker, weight, kind="equity", cash=False):
+            return {"mapValue": {"fields": {
+                "StockTicker": {"stringValue": ticker}, "SecurityName": {"stringValue": ticker},
+                "Weightings": {"stringValue": weight}, "holding_type": {"stringValue": kind},
+                "money_market_flag": {"booleanValue": cash}}}}
+        payload = {"documents": [{"name": "funds/HACK/holdings/2026-12-15", "fields": {
+            "asOfDate": {"stringValue": "2026-12-15"}, "holdings": {"arrayValue": {"values": [
+                holding("AVGO", "5.95%"), holding("NTSK", "0.0627"),
+                holding("AGPXX", "20%", cash=True), holding("4704 JP", "3.94%"),
+                holding("USD", "10%", kind="cash")]}}}}]}
+        result = load_holdings("HACK", lambda url: json.dumps(payload).encode())
+        self.assertEqual(result["as_of"], "2026-12-15")
+        self.assertEqual([row["Ticker"] for row in result["rows"]], ["NTSK", "AVGO"])
+        self.assertAlmostEqual(result["rows"][0]["Váha v ETF %"], 6.27)
+        self.assertIsNone(load_holdings("HACK", lambda url: b'{"documents":[]}'))
+
     def test_csv_date_filter_and_sort(self):
         data=b'Fund Holdings as of,"Nov 06, 2026"\nTicker,Name,Asset Class,Weight (%)\nAAPL,Apple,Equity,12.5\nMSFT,Microsoft,Equity,20\nUSD,Cash,Cash,50\n'
         result=parse_holdings(data,"csv")

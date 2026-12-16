@@ -1,7 +1,7 @@
 """Watchlist validation and prices; reuse the main dashboard calculations."""
 import re
 import pandas as pd
-from backend.service import calculate_snapshot
+from backend.service import calculate_snapshot, check_freshness
 
 MAX_ITEMS = 100
 COLUMNS = ["Ticker", "1D %", "3D %", "5D %", "Poslední cena", "Datum dat", "Stav"]
@@ -37,8 +37,6 @@ def download_quote(provider_symbol, downloader=None):
             return missing_row(provider_symbol, "Chybí data")
         row = calculate_snapshot(history, {"Watchlist": [provider_symbol]}).iloc[0].to_dict()
         row.pop("Skupina", None)
-        if row.get("Datum dat") and (pd.Timestamp.now().normalize() - pd.Timestamp(row["Datum dat"])).days > 7:
-            row["Stav"] = "Starší data"
-        return row
+        return check_freshness(row)
     except Exception:
         return missing_row(provider_symbol, "Data nedostupná – zkus aktualizovat později")

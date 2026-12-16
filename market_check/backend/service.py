@@ -8,6 +8,37 @@ ROOT = Path(__file__).resolve().parents[1]
 CACHE = ROOT / "data" / "snapshot.json"
 
 
+def expected_session():
+    from backend.monthly import completed_session
+    return completed_session()
+
+
+def check_freshness(row, expected=None):
+    row = dict(row)
+    if pd.isna(row.get("Poslední cena")):
+        return row
+    try:
+        expected = expected or expected_session()
+        date = pd.Timestamp(row.get("Datum dat"))
+        if pd.isna(date):
+            row["Stav"] = "Datum ceny není dostupné"
+        elif str(date.date()) < expected:
+            row["Stav"] = f"Starší data — očekáváno {expected}, dostupné {date.date()}"
+    except Exception:
+        row["Stav"] = "Aktuálnost nelze ověřit — kalendář trhu není dostupný"
+    return row
+
+
+def refresh_freshness(frame):
+    if frame.empty:
+        return frame.copy()
+    try:
+        expected = expected_session()
+    except Exception:
+        expected = None
+    return pd.DataFrame([check_freshness(row, expected) for row in frame.to_dict("records")], columns=frame.columns)
+
+
 def calculate_snapshot(history, groups):
     rows = []
     for group, tickers in groups.items():
@@ -41,7 +72,7 @@ def load_snapshot():
     if not CACHE.exists():
         return None
     payload = json.loads(CACHE.read_text(encoding="utf-8"))
-    return pd.DataFrame(payload["rows"]), payload["updated_at"]
+    return refresh_freshness(pd.DataFrame(payload["rows"])), payload["updated_at"]
 
 
 def update_snapshot(groups):
@@ -59,13 +90,18 @@ def update_snapshot(groups):
     if previous:
         old = previous[0].set_index("Ticker")
         for i, row in table.iterrows():
-            if pd.isna(row["Poslední cena"]) and row["Ticker"] in old.index:
+            if row["Ticker"] in old.index:
                 prior = old.loc[row["Ticker"]]
                 if isinstance(prior, pd.DataFrame):
                     prior = prior.iloc[0]
+                if pd.isna(prior["Poslední cena"]):
+                    continue
+                if not pd.isna(row["Poslední cena"]) and str(row["Datum dat"]) >= str(prior["Datum dat"]):
+                    continue
                 for col in ("Datum dat", "Poslední cena", "1D %", "3D %", "5D %"):
                     table.at[i, col] = prior[col]
                 table.at[i, "Stav"] = "Starší uložená data – výpadek Yahoo"
+    table = refresh_freshness(table)
     updated = datetime.now(timezone.utc).isoformat()
     payload = {"updated_at": updated, "rows": json.loads(table.to_json(orient="records"))}
     CACHE.parent.mkdir(parents=True, exist_ok=True)

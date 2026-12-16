@@ -1,4 +1,6 @@
 """Personal dashboard, with a per-browser watchlist and shared quote cache."""
+from collections import OrderedDict
+from threading import RLock
 from datetime import datetime
 from html import escape
 from inspect import signature
@@ -12,6 +14,7 @@ from backend.watchlists import (normalize_state, active_watchlist, create_watchl
                                rename_watchlist, delete_watchlist, equal_weight_summary)
 from backend.watchlist import COLUMNS, MAX_ITEMS, clean_watchlist, download_quote, missing_row
 from backend.monthly import completed_session, load_monthly
+from backend.service import check_freshness, expected_session
 
 WATCHLIST_COLUMNS = [*COLUMNS[:4], "1M %", *COLUMNS[4:]]
 
@@ -53,12 +56,69 @@ def scanner_history(provider_symbol, session):
     return history
 
 
-@st.cache_data(ttl=900, max_entries=2000, show_spinner=False)
-def quote_data(provider_symbol, session=None):
+class QuoteRetry(RuntimeError):
+    def __init__(self, row):
+        self.row = row
+
+
+# Retain last usable quotes across watchlists and ETF panels, including failures.
+_last_quotes = OrderedDict()
+_quote_lock = RLock()
+
+
+@st.cache_data(ttl=60, max_entries=2000, show_spinner=False)
+def _quote_attempt(provider_symbol, session, expected):
     if session is not None:
         from backend.scanner import closed_quote
         return closed_quote(scanner_history(provider_symbol, session), provider_symbol, session)
     return download_quote(provider_symbol)
+
+
+@st.cache_data(ttl=900, max_entries=2000, show_spinner=False)
+def _quote_cached(provider_symbol, session, expected):
+    row = check_freshness(_quote_attempt(provider_symbol, session, expected), expected)
+    if pd.isna(row.get("Poslední cena")) or str(row.get("Stav", "")).startswith(("Starší", "Aktuálnost", "Datum ceny")):
+        raise QuoteRetry(row)
+    return row
+
+
+def quote_data(provider_symbol, session=None):
+    try:
+        expected = session or expected_session()
+    except Exception:
+        expected = ""
+    try:
+        row = dict(_quote_cached(provider_symbol, session, expected))
+    except QuoteRetry as exc:
+        row = dict(exc.row)
+    if session is not None:
+        return row  # Scanner never falls back to another trading session.
+    with _quote_lock:
+        prior = _last_quotes.get(provider_symbol)
+        if prior and (pd.isna(row.get("Poslední cena")) or str(row.get("Datum dat")) < str(prior.get("Datum dat"))):
+            row = {**prior, "Stav": "Starší uložená data — poslední stažení selhalo nebo vrátilo starší historii"}
+        if not pd.isna(row.get("Poslední cena")):
+            _last_quotes[provider_symbol] = dict(row)
+            _last_quotes.move_to_end(provider_symbol)
+            if len(_last_quotes) > 2000:
+                _last_quotes.popitem(last=False)
+    return check_freshness(row, expected)
+
+
+def clear_quote_data(provider_symbol=None):
+    if provider_symbol is None:
+        _quote_cached.clear()
+        _quote_attempt.clear()
+    else:
+        try:
+            expected = expected_session()
+        except Exception:
+            expected = ""
+        _quote_cached.clear(provider_symbol, None, expected)
+        _quote_attempt.clear(provider_symbol, None, expected)
+
+
+quote_data.clear = clear_quote_data
 
 
 @st.cache_data(ttl=300, max_entries=2000, show_spinner=False)
@@ -351,7 +411,7 @@ def render_watchlist():
             else:
                 row.update({"1M %": None, "Datum 1M": None,
                             "Stav 1M": "Ticker není v katalogu" if instrument is None else "Kalendář trhu není dostupný"})
-            rows.append(row)
+            rows.append(check_freshness(row))
     frame = pd.DataFrame(rows, columns=[*WATCHLIST_COLUMNS, "Datum 1M", "Stav 1M"])
     for column in ("1D %", "3D %", "5D %", "1M %", "Poslední cena"):
         frame[column] = pd.to_numeric(frame[column], errors="coerce")
